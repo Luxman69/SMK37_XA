@@ -1,0 +1,82 @@
+# smk37-port.yaml: every decision for the SMK-37 port of FM1-XA (the format of genkigenki's fm1-to-smk37 kit).
+# Status: ACCEPTED by the owner (Luxman), "intanto andiamo così"; open points below.
+
+firmware:
+  name: "XA347"             # the owner's own firmware for the SMK-37 Pro only (repository SMK37_XA); boot: a granular
+                            # XA347 animation, ~4.8 s, "by Luxman", "Powered by Claude"
+  upstream: ""              # a new firmware (FM1-XA, built on FM1-LA / FM1-GM / Felucca's platform)
+  base: "FM1-XA (this repository)"
+  family: felucca           # FM1-GM's platform is Felucca's (through X0X and FoMni); the HAL matches Felucca 1.6
+                            # file for file except fm1_input.h (FM1-GM's own) and fm1_usb.h
+  board_layer: by_hand      # genkigenki/Felucca smk37 (b67312c on Felucca 1.6.1) as the model, area by area
+  lost_on_smk: [TRS MIDI IN (PH8 is a matrix row on the SMK): MIDI in over USB only]
+  priorities:
+    - the 128 XA sounds and the 8 parts played from the 37 velocity keys, wheels and faders
+    - the sequencer's 16 tracks at hand on the 16 pads
+
+delivery:
+  mode: own                 # the owner's firmware: no upstream pull request
+  package: "xa347.fwsc"     # also xa347-elite.fwsc, xa347-mke.fwsc (MODEL=elite / mke)
+  usb_name: ""              # keep FM1-XA's
+  data_family: "XA"         # own family: another firmware's data is cleared on a switch
+  copyright: "Luxman"
+
+models:                     # DECIDED: the SMK-37 Pro only (also Starrykey 37 Play); Elite / MKE builds exist, untested
+  - pro
+
+keys:
+  middle: fm1
+  outer: extend             # ACCEPTED: the 10 outer keys extend the range (37 notes)
+  velocity: factory
+
+pads:
+  pattern: custom           # ACCEPTED: pad N selects track N; orange = analog patch, blue = digital, drums yellow;
+  order: reading            # bright while the track sounds, dim when idle, white = the selected track
+  colours: custom
+  idle: dim
+  playhead: bright
+  velocity: false
+
+faders:
+  pattern: macros           # DECIDED by the owner: the four faders are the envelope, A D S R
+  takeover: soft            # they send the XA sound controllers to the selected track's channel
+  fixed: [attack (CC73), decay (CC75), sustain (CC80), release (CC72)]
+  screen: bar
+
+wheels:
+  pitch: {target: bend, range_semitones: 2, applies_to: selected}
+  mod: {target: vibrato, detail: "CC1, as the FM-1's mod"}
+  calibration: auto
+
+rules:
+  no_doubles: true
+
+knobs:
+  layout: custom            # DECIDED by the owner: K1-K4 as on the FM-1, K5-K8 the sound on the selected track
+  K1: master                # a virtual MASTER pot (the FM-1's pot is absolute; K1 is an encoder)
+  K2: select
+  K3: algorithm
+  K4: presets
+  K5: resonance (CC71)
+  K6: cutoff (CC74)
+  K7: LFO / vibrato rate (CC76)
+  K8: drive (CC16)
+  step: detent
+
+buttons:
+  map: printed
+  names: firmware
+  extra:
+    KNOB BANK: "K5-K8 switch between the sound (as above) and the FM-1's KNOB 1-4 (the screen's page)"
+    FADER BANK: "the faders' envelope on the filter instead of the amplifier (toggle): CC102..105, new in XA347's engine"
+    "<": previous track
+    ">": next track
+
+screen:
+  style: keep               # the FM-1 UI (the same 240 x 240 screen)
+
+pedal: none
+
+open_questions:
+  - KNOB BANK (K5-K8 page) and FADER BANK (filter envelope): confirm on the unit
+  - the owner makes a full flash backup of the SMK-37 before the first install (kit docs/02, section 3)
