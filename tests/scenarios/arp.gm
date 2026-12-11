@@ -1,0 +1,43 @@
+# XA347: the arpeggiator. Stopped it sounds; recording takes its notes in; the latch keeps a chord going.
+wait 600
+expect nev 0
+# on, a chord held a second, stopped: 1/16 at 120 = 125 ms a step, nothing recorded
+arp on
+wav arp.wav
+key 7 down
+key 11 down
+key 14 down
+wait 1000
+key 7 up
+key 11 up
+key 14 up
+wait 300
+wavstop
+expect nev 0
+expect peak_db_min -40
+# recording: about 8 arpeggiated notes from a chord held one second
+tap REC
+tap PLAY
+wait 2000
+key 7 down
+key 11 down
+key 14 down
+wait 1000
+key 7 up
+key 11 up
+key 14 up
+wait 300
+expect trknev1 >5
+expect trknev1 <11
+# the latch: tapped keys keep playing after the hands leave
+arp latch 2 2,4,80
+tapkey 0
+tapkey 4
+wait 1000
+expect trknev1 >12
+arp off
+wait 400
+tap REC
+tap PLAY
+expect playing 0
+shot arp.png
