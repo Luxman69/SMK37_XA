@@ -20,6 +20,7 @@
  *   peakreset                    restart the output peak (expect peak_db_min / peak_db_max)
  *   shot FILE.png                save the screen
  *   splash MS FILE.png           XA347: the start screen MS ms into its animation
+ *   arp on|off|latch [MODE [OCT,RATE,GATE]]   XA347: the arpeggiator (MODE 0 up 1 down 2 up-down 3 random)
  *   leds                         print the lit buttons and keys
  *   expect WHAT VALUE            check state: exit 1 on mismatch; VALUE "<N" / ">N" is a bound
  *   reboot                       re-run boot from the simulated flash (persistence test)
@@ -576,7 +577,19 @@ int main(int argc, char **argv)
             wav_close();
         else if (!strcmp(cmd, "peakreset"))
             peak_out = 0.0f;
-        else if (!strcmp(cmd, "splash")) {        /* XA347: splash MS FILE.png, the start screen MS into it */
+        else if (!strcmp(cmd, "arp")) {           /* XA347: arp on|off|latch [MODE OCT RATE GATE] */
+            arp_set(strcmp(a, "off") != 0, !strcmp(a, "latch"));
+            if (b[0]) {
+                int m = 0, o = 1, r = 3, g = 50;
+                sscanf(b, "%d", &m);
+                if (c[0])
+                    sscanf(c, "%d,%d,%d", &o, &r, &g);
+                ui.arp_mode = (uint8_t)m;
+                ui.arp_oct = (uint8_t)o;
+                ui.arp_rate = (uint8_t)r;
+                ui.arp_gate = (uint8_t)g;
+            }
+        } else if (!strcmp(cmd, "splash")) {        /* XA347: splash MS FILE.png, the start screen MS into it */
             lcd_fill(0, 0, 240, 240, K_BG);
             splash_draw((uint32_t)atoi(a), "");
             snprintf(out, sizeof out, "%s/%s", dir, b);
