@@ -77,7 +77,8 @@ int plat_fader(int i);                 /* fader i (0..3, left to right) 0..127; 
 int plat_bend(void);                   /* the pitch wheel, -8192..8191 (self-calibrating) */
 int plat_modw(void);                   /* the mod wheel, 0..127 */
 uint32_t plat_smk_buttons(void);       /* held: bit SMK_B_* (the SMK's own buttons, not in the FM-1's map) */
-enum { SMK_B_KNOB_BANK, SMK_B_FADER_BANK, SMK_B_LEFT, SMK_B_RIGHT, SMK_NB };
+enum { SMK_B_KNOB_BANK, SMK_B_FADER_BANK, SMK_B_LEFT, SMK_B_RIGHT, SMK_B_ARP, SMK_NB };
+void plat_smk_leds(uint32_t lit);      /* the SMK's own buttons' LEDs: bit SMK_B_* lit */
 void plat_pad_rgb(int pad, uint32_t rgb);   /* pad 0..15 (reading order), 0xRRGGBB; sent by plat_pads_flush */
 void plat_pads_flush(void);            /* the pads' colours out, between screen transfers (main loop) */
 #endif

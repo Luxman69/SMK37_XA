@@ -14,7 +14,7 @@ static const char *const E_NAME[NE] = {"SELECT", "ALGORITHM", "PRESETS", "KNOB 1
 #define FM1_NENC 7u
 #endif
 #if defined(BOARD_SMK37) && BOARD_SMK37
-#define PANEL_MAGIC 0x504E5334u          /* "PNS4": the SMK-37 Pro's layout (genkigenki's layer) */
+#define PANEL_MAGIC 0x504E5335u          /* "PNS5": the SMK-37 Pro's layout; XA347: ARP's old jobs on < */
 #else
 #define PANEL_MAGIC 0x50414E35u          /* "PAN5": Felucca's layout, so its calibration stays valid */
 #endif
@@ -29,13 +29,13 @@ panel_t panel __attribute__((section(".noinit")));
 
 #if defined(BOARD_SMK37) && BOARD_SMK37
 /* SMK-37 Pro (smk_input.h button ids; the printed SMK label -> the FM-1 function, genkigenki's layer): FX = FX,
- * SCALE = SEL, CHORD = ENV, NOTE REPEAT = LFO, PARA = EDIT, GLOBE = GLO, PATCH = HOME, BT = SAVE, ARP and SEQ as
- * printed, SEQ PLAY = PLAY, SEQ REC = REC, OCTAVE- / + as printed. KNOB BANK, FADER BANK, < and > stay the SMK's
- * (plat.h SMK_B_*). Knobs: K1 = MASTER (smk_input.h, a virtual pot), K2 = SELECT, K3 = ALGORITHM, K4 = PRESETS,
+ * SCALE = SEL, CHORD = ENV, NOTE REPEAT = LFO, PARA = EDIT, GLOBE = GLO, PATCH = HOME, BT = SAVE, < = the FM-1's
+ * ARP (undo, redo, erase: XA347), SEQ as printed, SEQ PLAY = PLAY, SEQ REC = REC, OCTAVE- / + as printed.
+ * KNOB BANK, FADER BANK, > and the printed ARP (XA347's arpeggiator) stay the SMK's (plat.h SMK_B_*). Knobs: K1 = MASTER (smk_input.h, a virtual pot), K2 = SELECT, K3 = ALGORITHM, K4 = PRESETS,
  * K5..K8 = KNOB 1..4. HARDWARE CALIBRATION (OCTAVE- + OCTAVE+ at power-on) re-teaches all of it. */
 static const panel_t PANEL_DEFAULT = {
     PANEL_MAGIC,
-    {14, 8, 9, 7, 13, 10, 12, 11, 6, 15, 16, 17, 4, 5},
+    {14, 8, 9, 7, 13, 10, 12, 11, 2, 15, 16, 17, 4, 5},
     {1, 2, 3, 4, 5, 6, 7},
     {1, 1, 1, 1, 1, 1, 1},
 };

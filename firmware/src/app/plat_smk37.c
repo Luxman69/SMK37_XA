@@ -30,7 +30,7 @@ static int smk_btn_free(uint32_t id)
 }
 uint32_t plat_smk_buttons(void)
 {
-    static const uint8_t ID[SMK_NB] = {SMK_BTN_KNOB_BANK, SMK_BTN_FADER_BANK, SMK_BTN_LEFT, SMK_BTN_RIGHT};
+    static const uint8_t ID[SMK_NB] = {SMK_BTN_KNOB_BANK, SMK_BTN_FADER_BANK, SMK_BTN_LEFT, SMK_BTN_RIGHT, 6};   /* 6: ARP */
     uint32_t raw = fm1_in.buttons, out = 0, i;
     for (i = 0; i < SMK_NB; i++)
         if ((raw & (1u << ID[i])) && smk_btn_free(ID[i]))
@@ -131,6 +131,8 @@ static void led_pos_init(void) {}
 void plat_glow(int on) { (void)on; }
 static uint8_t play_red;
 void plat_play_red(int red) { play_red = (uint8_t)(red != 0); }
+static uint32_t smk_lit;
+void plat_smk_leds(uint32_t lit) { smk_lit = lit; }
 void plat_leds(uint32_t buttons, uint32_t keys)
 {
     uint8_t l[SMK_NLED] = {0};
@@ -144,6 +146,12 @@ void plat_leds(uint32_t buttons, uint32_t keys)
             l[18] = 1;                               /* SEQ PLAY's red */
         else
             l[id] = 1;
+    }
+    {
+        static const uint8_t ID[SMK_NB] = {SMK_BTN_KNOB_BANK, SMK_BTN_FADER_BANK, SMK_BTN_LEFT, SMK_BTN_RIGHT, 6};
+        for (i = 0; i < SMK_NB; i++)
+            if ((smk_lit >> i & 1u) && smk_btn_free(ID[i]))
+                l[ID[i]] = 1;
     }
     for (i = 0; i < SMK_NLED; i++)
         fm1_led[i] = l[i];

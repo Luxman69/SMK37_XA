@@ -34,6 +34,12 @@
 #define SMK_KNOBS 0
 #endif
 
+#if SMK_KNOBS
+#define UNDO_KEY "[<]"                 /* XA347 on the SMK-37: ARP's old jobs (undo, rest, erase) are on < */
+#else
+#define UNDO_KEY "[ARP]"
+#endif
+
 enum { V_SONG, V_TRACK, V_MIX, V_SONGS, V_SETUP, V_BAR, NVIEWS };
 static const char *const VIEW_NAME[NVIEWS] = {"Song", "Track", "Mix", "Songs", "Setup", "Bar"};
 
@@ -46,6 +52,7 @@ enum {
     K_MIDIIN, K_MIDIOUT, K_CLOCK, K_COUNTIN, K_POLY, K_METROVOL, K_LEDS, K_THEME,
     K_SLOT, K_BAR, K_STEP, K_LEN, K_PITCH, K_START,
     K_SRES, K_SCUT, K_SLFO, K_SDRV,      /* XA347 (SMK-37 K5..K8, KNOB BANK): the selected track's sound */
+    K_AMODE, K_AOCT, K_ARATE, K_AGATE,   /* XA347: the arpeggiator (SMK-37: > held) */
 };
 #define NKPAGES 2
 static const uint8_t VIEW_KNOB[NVIEWS][NKPAGES][4] = {
@@ -61,6 +68,12 @@ static const uint8_t MOVE_KNOB[4] = {K_BAR, K_STEP, K_PITCH, K_START};   /* BAR 
  * is; xa_analog.h): resonance, cutoff, the LFO's rate, drive. KNOB BANK swaps them with the page's KNOB 1..4 */
 static const uint8_t SND_KNOB[4] = {K_SRES, K_SCUT, K_SLFO, K_SDRV};
 static const uint8_t SND_CC[4] = {71, 74, 76, 16};
+static const uint8_t ARP_KNOB[4] = {K_AMODE, K_AOCT, K_ARATE, K_AGATE};
+enum { ARP_UP, ARP_DOWN, ARP_UPDOWN, ARP_RANDOM, ARP_NMODES };
+static const char *const ARP_MODE_NAME[ARP_NMODES] = {"UP", "DOWN", "UP-DN", "RANDOM"};
+#define ARP_NRATES 6
+static const uint8_t ARP_TICKS[ARP_NRATES] = {48, 24, 16, 12, 8, 6};   /* at SEQ_PPQN 48 */
+static const char *const ARP_RATE_NAME[ARP_NRATES] = {"1/4", "1/8", "1/8T", "1/16", "1/16T", "1/32"};
 
 /* the screen's colours (Setup, COLOURS): one accent per meaning. LA (black and orange) is the default; the two
  * colour-blind ones take their accents from Okabe and Ito's palette (red-green: no red against
@@ -128,6 +141,9 @@ static struct {
     uint8_t kbank;                     /* XA347: 0 K5..K8 the sound (SND_KNOB), 1 the page's KNOB 1..4 */
     uint8_t fbank;                     /* XA347: the faders: 0 the amp envelope, 1 the filter envelope */
     uint8_t snd[SEQ_NTRK][4];          /* XA347: each track's SND_KNOB values (64: the patch) */
+    uint8_t arp_on, arp_latch;         /* XA347: the arpeggiator on, its latch */
+    uint8_t arp_page, arp_pin;         /* XA347: K5..K8 on the arpeggiator (> held; tapped: pinned) */
+    uint8_t arp_mode, arp_oct, arp_rate, arp_gate;   /* ARP_*, 1..3 octaves, ARP_TICKS index, gate % */
     uint32_t btn, keys, btn_used;
     uint32_t btn_t[NB];                /* when each button went down */
     uint32_t enc_t[NE];
@@ -287,6 +303,8 @@ static const uint8_t *view_knobs(void)
 {
     if (moving())
         return MOVE_KNOB;
+    if (ui.arp_page)
+        return ARP_KNOB;
     return ui.kbank == 0 && SMK_KNOBS ? SND_KNOB : VIEW_KNOB[ui.view][ui.kpage[ui.view]];
 }
 /* MOVE mode: KNOB 3 and 4 move the step's notes (with keys held, theirs): d semitones up (kind 0), d
@@ -358,6 +376,10 @@ static int knob_get(int k)
     case K_PITCH: return len_get() ? len_lo + 1 : 0;   /* the lowest note picked, + 1; 0: none */
     case K_START: return len_get() ? knob_get(K_STEP) : 0;
     case K_SRES: case K_SCUT: case K_SLFO: case K_SDRV: return ui.snd[seq_sel][k - K_SRES];
+    case K_AMODE: return ui.arp_mode;
+    case K_AOCT: return ui.arp_oct;
+    case K_ARATE: return ui.arp_rate;
+    case K_AGATE: return ui.arp_gate;
     default: return 0;
     }
 }
@@ -374,6 +396,7 @@ static void knob_range(int k, int *lo, int *hi)
         {K_MIX2, 0, 127}, {K_MIX3, 0, 127}, {K_MIDIIN, 0, 1}, {K_MIDIOUT, 0, 1}, {K_CLOCK, 0, 1},
         {K_COUNTIN, 0, 1}, {K_POLY, 8, GM_NVOICE}, {K_METROVOL, 0, 10}, {K_LEDS, 0, 1}, {K_THEME, 0, NTHEMES - 1},
         {K_SLOT, 1, SEQ_NSONGS}, {K_SRES, 0, 127}, {K_SCUT, 0, 127}, {K_SLFO, 0, 127}, {K_SDRV, 0, 127},
+        {K_AMODE, 0, ARP_NMODES - 1}, {K_AOCT, 1, 3}, {K_ARATE, 0, ARP_NRATES - 1}, {K_AGATE, 10, 100},
     };
     uint32_t i;
     *lo = *hi = 0;
@@ -433,6 +456,10 @@ static const char *knob_name(int k)
     case K_SCUT: return "CUTOFF";
     case K_SLFO: return "LFO";
     case K_SDRV: return "DRIVE";
+    case K_AMODE: return "ARP";
+    case K_AOCT: return "OCTAVES";
+    case K_ARATE: return "RATE";
+    case K_AGATE: return "GATE";
     default: return "";
     }
 }
@@ -492,6 +519,9 @@ static void knob_text(int k, int v, char *b)    /* knob k's value v as it shows 
         return;
     case K_COUNTIN: cat(b, v ? "1 BAR" : "OFF"); return;
     case K_THEME: cat(b, THEME[v % NTHEMES].name); return;
+    case K_AMODE: cat(b, ARP_MODE_NAME[v % ARP_NMODES]); return;
+    case K_ARATE: cat(b, ARP_RATE_NAME[v % ARP_NRATES]); return;
+    case K_AGATE: itoa_s(v, b); cat(b + str_len(b), "%"); return;
     case K_SRES: case K_SCUT: case K_SLFO: case K_SDRV:   /* around the patch: 64 is the patch as it is */
         if (v == 64) {
             cat(b, "PATCH");
@@ -536,6 +566,10 @@ static void knob_set(int k, int v)
         post(SC_TRK, (seq_sel & ~3u) + (uint32_t)(k - K_MIX0), TP_VOL, 0, v);
         break;
     case K_SLOT: ui.slot_cur = (uint8_t)(v - 1); break;
+    case K_AMODE: ui.arp_mode = (uint8_t)v; break;
+    case K_AOCT: ui.arp_oct = (uint8_t)v; break;
+    case K_ARATE: ui.arp_rate = (uint8_t)v; break;
+    case K_AGATE: ui.arp_gate = (uint8_t)v; break;
     case K_SRES: case K_SCUT: case K_SLFO: case K_SDRV:
         ui.snd[seq_sel][k - K_SRES] = (uint8_t)v;
         post(SC_MIDI, 0xB0u | (sel_trk()->chan & 15u), SND_CC[k - K_SRES], (uint32_t)v, 0);
@@ -652,6 +686,168 @@ static void bend_poll(int32_t e, uint32_t now)
     }
 }
 
+/* ------------------------------------------------------- arpeggiator --- */
+/* XA347: the notes held (or latched) play one after the other on the selected track, up, down, up and down or at
+ * random over 1..3 octaves, a step every ARP_TICKS[rate] ticks of the song's tempo (while the song plays: on its
+ * ticks; stopped: on the clock), each held gate % of its step. Its notes go through SC_NOTE_ON / OFF as the keys'
+ * do, so recording takes them in. The latch keeps the last chord going after the hands leave the keys; a new
+ * chord replaces it. */
+#define ARP_MAX 16
+static struct {
+    uint8_t held[ARP_MAX], nheld;               /* the keys down now */
+    uint8_t set[ARP_MAX], nset, vel;            /* what it plays (the latch keeps it) */
+    int16_t pos;                                /* its place in the pattern */
+    int8_t dir;
+    uint8_t note, trk, sounding;
+    uint32_t off_at, next_at, last_step, rnd;
+} arp;
+
+static void arp_note_off(void)
+{
+    if (arp.sounding)
+        post(SC_NOTE_OFF, arp.trk, arp.note, 0, 0);
+    arp.sounding = 0;
+}
+
+static void arp_stop(void)
+{
+    arp_note_off();
+    arp.nheld = arp.nset = 0;
+}
+
+static void arp_ins(uint8_t *a, uint8_t *n, uint8_t v)  /* sorted, no doubles */
+{
+    uint32_t i, j;
+    for (i = 0; i < *n; i++)
+        if (a[i] >= v)
+            break;
+    if ((i < *n && a[i] == v) || *n >= ARP_MAX)
+        return;
+    for (j = *n; j > i; j--)
+        a[j] = a[j - 1];
+    a[i] = v;
+    (*n)++;
+}
+static void arp_rem(uint8_t *a, uint8_t *n, uint8_t v)
+{
+    uint32_t i, j;
+    for (i = 0; i < *n; i++)
+        if (a[i] == v) {
+            for (j = i; j + 1u < *n; j++)
+                a[j] = a[j + 1u];
+            (*n)--;
+            return;
+        }
+}
+
+static void arp_add(int n, uint32_t vel)
+{
+    if (ui.arp_latch && !arp.nheld)             /* a new chord replaces the latched one */
+        arp.nset = 0;
+    if (!arp.nset) {                            /* from silence: start at once */
+        arp.pos = -1;
+        arp.dir = 1;
+        arp.next_at = plat_ms();
+        arp.last_step = 0xFFFFFFFFu;
+    }
+    arp_ins(arp.held, &arp.nheld, (uint8_t)n);
+    arp_ins(arp.set, &arp.nset, (uint8_t)n);
+    arp.vel = (uint8_t)vel;
+}
+
+static void arp_del(int n)
+{
+    arp_rem(arp.held, &arp.nheld, (uint8_t)n);
+    if (!ui.arp_latch)
+        arp_rem(arp.set, &arp.nset, (uint8_t)n);
+}
+
+static uint32_t arp_step_ms(void)               /* one step at the song's tempo */
+{
+    uint32_t bpm = seq_song.tempo ? seq_song.tempo : 120u;
+    return 60000u * ARP_TICKS[ui.arp_rate % ARP_NRATES] / (SEQ_PPQN * bpm);
+}
+
+static int arp_next(void)                       /* the next note of the pattern, -1 none */
+{
+    int len = arp.nset * (ui.arp_oct ? ui.arp_oct : 1), i, n;
+    if (!arp.nset)
+        return -1;
+    switch (ui.arp_mode) {
+    case ARP_DOWN:
+        arp.pos = (int16_t)(arp.pos <= 0 || arp.pos > len ? len - 1 : arp.pos - 1);
+        break;
+    case ARP_UPDOWN:
+        if (len == 1) {
+            arp.pos = 0;
+            break;
+        }
+        if (arp.pos < 0 || arp.pos >= len)
+            arp.pos = 0, arp.dir = 1;
+        else {
+            if (arp.pos + arp.dir >= len || arp.pos + arp.dir < 0)
+                arp.dir = (int8_t)-arp.dir;
+            arp.pos = (int16_t)(arp.pos + arp.dir);
+        }
+        break;
+    case ARP_RANDOM:
+        arp.rnd = arp.rnd * 1664525u + 1013904223u;
+        arp.pos = (int16_t)((arp.rnd >> 16) % (uint32_t)len);
+        break;
+    default:                                    /* ARP_UP */
+        arp.pos = (int16_t)(arp.pos < 0 || arp.pos + 1 >= len ? 0 : arp.pos + 1);
+        break;
+    }
+    i = arp.pos % arp.nset;
+    n = arp.set[i] + 12 * (arp.pos / arp.nset);
+    return n > 127 ? 127 : n;
+}
+
+static void arp_poll(uint32_t now)
+{
+    uint32_t step_ms, due = 0;
+    if (arp.sounding && (int32_t)(now - arp.off_at) >= 0)
+        arp_note_off();
+    if (!ui.arp_on || !arp.nset)
+        return;
+    step_ms = arp_step_ms();
+    if (seq_playing && !seq_counting) {         /* on the song's ticks */
+        uint32_t st = seq_tick / ARP_TICKS[ui.arp_rate % ARP_NRATES];
+        if (st != arp.last_step) {
+            due = 1;
+            arp.last_step = st;
+        }
+    } else if ((int32_t)(now - arp.next_at) >= 0) {   /* on the clock */
+        due = 1;
+        arp.next_at = now - arp.next_at > step_ms ? now + step_ms : arp.next_at + step_ms;
+        arp.last_step = 0;
+    }
+    if (due) {
+        int n = arp_next();
+        arp_note_off();
+        if (n < 0)
+            return;
+        arp.note = (uint8_t)n;
+        arp.trk = seq_sel;
+        arp.sounding = 1;
+        arp.off_at = now + (step_ms * (ui.arp_gate ? ui.arp_gate : 50u) / 100u > 4u ?
+                            step_ms * (ui.arp_gate ? ui.arp_gate : 50u) / 100u : 4u);
+        if (is_drum(sel_trk()))
+            drum_played(n);
+        post(SC_NOTE_ON, seq_sel, (uint32_t)n, arp.vel ? arp.vel : sel_trk()->vel, 0);
+    }
+}
+
+static void keys_release(void);
+static void arp_set(int on, int latch)          /* the arpeggiator on / off, its latch */
+{
+    keys_release();                             /* the keys held go to the new owner at the next look */
+    if (!on || !latch)
+        arp_stop();
+    ui.arp_on = (uint8_t)(on != 0);
+    ui.arp_latch = (uint8_t)(on && latch);
+}
+
 static void key_down(int key)
 {
     int n = key_to_note(key);
@@ -662,12 +858,23 @@ static void key_down(int key)
 #endif
     ui.key_note[key] = ui.key_pick[key] = (uint8_t)n;
     ui.key_trk[key] = seq_sel;
+    if (ui.arp_on) {                            /* XA347: the arpeggiator plays it */
+        arp_add(n, vel);
+        return;
+    }
     if (is_drum(sel_trk()))
         drum_played(n);
     post(SC_NOTE_ON, seq_sel, (uint32_t)n, vel, 0);
 }
 
-static void key_up(int key) { post(SC_NOTE_OFF, ui.key_trk[key], ui.key_note[key], 0, 0); }
+static void key_up(int key)
+{
+    if (ui.arp_on) {
+        arp_del(ui.key_note[key]);
+        return;
+    }
+    post(SC_NOTE_OFF, ui.key_trk[key], ui.key_note[key], 0, 0);
+}
 
 #if SMK_KNOBS
 /* XA347: the SMK-37's 10 outer keys (C3..E3, G#5..C6) extend the range: keybed index k, F3 at 5 */
@@ -677,7 +884,9 @@ static void ext_key(int k, uint32_t vel)
     if (k < 0 || k >= SMK_NOUTER)
         return;
     if (!vel) {
-        if (ext_on[k])
+        if (ext_on[k] == 2)
+            arp_del(ext_note[k]);
+        else if (ext_on[k])
             post(SC_NOTE_OFF, ext_trk[k], ext_note[k], 0, 0);
         ext_on[k] = 0;
         return;
@@ -687,6 +896,11 @@ static void ext_key(int k, uint32_t vel)
         ext_note[k] = (uint8_t)n;
         ext_trk[k] = seq_sel;
         ext_on[k] = 1;
+        if (ui.arp_on) {                        /* XA347: the arpeggiator plays it */
+            ext_on[k] = 2;
+            arp_add(n, vel);
+            return;
+        }
         if (is_drum(sel_trk()))
             drum_played(n);
         post(SC_NOTE_ON, seq_sel, (uint32_t)n, vel, 0);
@@ -903,7 +1117,7 @@ static void button(int b, int held_long)
                 post(SC_GMRESET, 0, 0, 0, 0);
                 post(SC_SELECT, 0, 0, 0, 0);
                 seq_sel = 0;
-                say("NEW SONG", "[ARP] UNDO");
+                say("NEW SONG", UNDO_KEY " UNDO");
             }
         } else if (ui.view != V_SONGS) {
             set_view(V_SONGS);
@@ -990,7 +1204,7 @@ static void button(int b, int held_long)
             } else if (ui.confirm != C_DEL) {
                 ui.confirm = C_DEL;
                 ui.confirm_until = plat_ms() + 4000u;
-                say("DELETE SONG?", "HOLD [ARP] AGAIN");
+                say("DELETE SONG?", "HOLD " UNDO_KEY " AGAIN");
             } else {
                 ui.confirm = C_NONE;
                 request(P_DEL, ui.slot_cur);
@@ -1041,7 +1255,9 @@ static int has_long(int b)                      /* a button with a held action h
 #if SMK_KNOBS
 /* XA347: the SMK-37 Pro's own controls (smk37-port.yaml).
  *   pads 1..16       select track 1..16 (reading order: the top row 1..8)
- *   < / >            the previous / next track
+ *   ARP              the arpeggiator on / off; held: its latch (on with it)
+ *   >                held: K5..K8 set the arpeggiator (mode, octaves, rate, gate); tapped: that page stays
+ *   <                the FM-1's ARP: undo / redo, held: erase (panel.c)
  *   faders 1..4      the selected track's envelope, A D S R (CC73, 75, 80, 72); FADER BANK: the filter envelope
  *                    (CC102..105, the analog parts). A fader takes over once it moves (also after a track or bank
  *                    change), so nothing jumps
@@ -1052,11 +1268,12 @@ static const uint8_t FADER_CC[2][4] = {{73, 75, 80, 72}, {102, 103, 104, 105}};
 static const char *const FADER_NAME[4] = {"ATTACK", "DECAY", "SUSTAIN", "RELEASE"};
 static void smk_input(uint32_t now)
 {
-    static uint32_t sb_last, wheel_t;
+    static uint32_t sb_last, wheel_t, arp_t, right_t, right_touch;
+    static uint8_t right_turned;
     static uint8_t flast[4] = {0xFF, 0xFF, 0xFF, 0xFF}, ftrk = 0xFF, fb = 0xFF;
     static int32_t bend_last;
     static int32_t mod_last = -1;
-    uint32_t sb = plat_smk_buttons(), pr = sb & ~sb_last, ch = sel_trk()->chan & 15u;
+    uint32_t sb = plat_smk_buttons(), pr = sb & ~sb_last, sb_was = sb_last, ch = sel_trk()->chan & 15u;
     int32_t e;
     int i;
     sb_last = sb;
@@ -1069,10 +1286,35 @@ static void smk_input(uint32_t now)
         ui.fbank ^= 1u;
         say("FADER BANK", ui.fbank ? "FILTER ENVELOPE" : "AMP ENVELOPE");
     }
-    if (pr & 1u << SMK_B_LEFT)
-        select_track(seq_sel - 1);
-    if (pr & 1u << SMK_B_RIGHT)
-        select_track(seq_sel + 1);
+    if (pr & 1u << SMK_B_ARP)
+        arp_t = now;
+    if ((sb_was & 1u << SMK_B_ARP) && !(sb & 1u << SMK_B_ARP)) {
+        if (now - arp_t >= 600u) {
+            arp_set(1, !ui.arp_latch);
+            say("ARPEGGIATOR", ui.arp_latch ? "LATCH ON" : "LATCH OFF");
+        } else {
+            arp_set(!ui.arp_on, 0);
+            say("ARPEGGIATOR", ui.arp_on ? "ON" : "OFF");
+        }
+        ui.act_t = now;
+    }
+    if (pr & 1u << SMK_B_RIGHT) {               /* > : the arpeggiator's knobs while held */
+        right_t = now;
+        right_turned = 0;
+        right_touch = ui.touch_until;
+    }
+    if (sb & 1u << SMK_B_RIGHT) {
+        if (!ui.arp_page)
+            ui.sig[2] = 0;
+        ui.arp_page = 1;
+        if (ui.touch_until != right_touch)     /* a knob turned while > is held: no tap */
+            right_turned = 1;
+    } else if (sb_was & 1u << SMK_B_RIGHT) {    /* released: a tap pins the page (or unpins it) */
+        if (!right_turned && now - right_t < 600u)
+            ui.arp_pin ^= 1u;
+        ui.arp_page = ui.arp_pin;
+        ui.sig[2] = 0;
+    }
     if (sb)
         ui.act_t = now;
     while ((e = plat_pad()) >= 0)
@@ -1159,6 +1401,7 @@ static void input(void)
 #if SMK_KNOBS
     smk_input(now);
 #endif
+    arp_poll(now);
     ch = btn ^ ui.btn;
     ui.btn = btn;
     for (i = 0; i < NB; i++) {
@@ -1430,7 +1673,7 @@ static uint32_t main_sig(void)
     return h;
 }
 
-#define SEQ_HELP "[ARP] rest  [LFO] back  [SEQ] done"
+#define SEQ_HELP UNDO_KEY " rest  [LFO] back  [SEQ] done"
 /* SONG: the 16 tracks, two columns of eight; the loop's progress at the bottom */
 static void draw_song(void)
 {
@@ -1817,11 +2060,11 @@ static void chevron(int32_t x, int32_t y, int dir, uint16_t c)
 }
 
 /* BAR: one bar of the selected track, close up: the steps, the step selected, the notes */
-#define BAR_HELP1 "[HOME] held: loop  [SEL] held: move  [ARP] undo"
+#define BAR_HELP1 "[HOME] held: loop  [SEL] held: move  " UNDO_KEY " undo"
 #define BAR_HELP2 "[ENV] del (held: bar)  [LFO] copy (held: paste)"
 #define MOVE_HELP1 "MOVE: KNOB 3 pitch, KNOB 4 start  [SEL] done"
 #define MOVE_HELP2 "Hold keys to move only those notes"
-#define SONGS_HELP "[SEL] load (held: new)  [SAVE] save  [ARP] held: del"
+#define SONGS_HELP "[SEL] load (held: new)  [SAVE] save  " UNDO_KEY " held: del"
 static void draw_bar(void)
 {
     const seq_trk_t *k = sel_trk();
@@ -2118,6 +2361,8 @@ static void leds(void)
     plat_leds(b, k);
 #if SMK_KNOBS
     smk_pads();
+    plat_smk_leds((ui.arp_on ? 1u << SMK_B_ARP : 0u) | (ui.arp_page ? 1u << SMK_B_RIGHT : 0u) |
+                  (ui.fbank ? 1u << SMK_B_FADER_BANK : 0u) | (ui.kbank ? 1u << SMK_B_KNOB_BANK : 0u));
 #endif
 }
 
@@ -2140,6 +2385,11 @@ void ui_init(void)
     ui.saved_changes = seq_changes;
     ui.slot_cur = set.song;
     memset(ui.snd, 64, sizeof ui.snd);
+    ui.arp_mode = ARP_UP;
+    ui.arp_oct = 1;
+    ui.arp_rate = 3;                            /* 1/16 */
+    ui.arp_gate = 50;
+    memset(&arp, 0, sizeof arp);
     seq_sel = keep;
     thm = &THEME[set.theme < NTHEMES ? set.theme : 0];
     lcd_fill(0, 0, 240, 240, K_BG);
